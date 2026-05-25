@@ -3591,8 +3591,10 @@ function onlineSnapObj(o,kind){
 }
 function onlineItemSnap(it){return {kind:onlineObjKind(it),x:it.x,y:it.y,r:it.r||12,ev:it.ev||20};}
 function onlineProjectileSnap(o){
-  let k=(typeof Barbell!=='undefined'&&o instanceof Barbell)?'Barbell':onlineObjKind(o);
-  return {kind:k,barbell:k==='Barbell'||Number.isFinite(o.maxB),x:o.x,y:o.y,r:o.r||8,col:o.col||'',ref:!!o.ref,vx:o.vx||0,vy:o.vy||0,dmg:o.dmg||0,ally:!!o.ally,fuse:o.fuse||0,exp:!!o.exp,eq:o.eq||'',three:!!o.three,spin:o.spin||0,isTob:!!o.isTob,isFis:!!o.isFis,isPro:!!o.isPro};
+  let rawKind=onlineObjKind(o);
+  let isBar=(typeof Barbell!=='undefined'&&o instanceof Barbell)||Number.isFinite(o.maxB)||(rawKind==='Object'&&Number.isFinite(o.bc)&&!o.col&&((o.r||0)>=11));
+  let k=isBar?'Barbell':rawKind;
+  return {kind:k,barbell:isBar,x:Math.round(o.x),y:Math.round(o.y),r:o.r||8,col:o.col||'',ref:!!o.ref,vx:o.vx||0,vy:o.vy||0,dmg:o.dmg||0,ally:!!o.ally,fuse:o.fuse||0,exp:!!o.exp,eq:o.eq||'',three:!!o.three,spin:o.spin||0,isTob:!!o.isTob,isFis:!!o.isFis,isPro:!!o.isPro};
 }
 function onlineAllySnap(a){
   if(!a)return null;
@@ -3628,12 +3630,12 @@ function onlineSendWorldSnapshot(){
     shauryas:shauryaList.map(o=>onlineSnapObj(o,'Shaurya')),
     bosses,
     items:items.map(onlineItemSnap),
-    pools:pools.slice(0,45).map(p=>({type:p.type||'jaden',x:p.x,y:p.y,r:p.r||30,life:p.life||1})),
-    trail:trailParts.filter(p=>p.a>0).slice(-45).map(p=>({x:p.x,y:p.y,r:p.r||4,a:p.a||.4,col:p.col||'#f8c'})),
-    projectiles:eProjList.slice(0,eProjList.length>60?60:85).map(onlineProjectileSnap),
+    pools:pools.slice(0,30).map(p=>({type:p.type||'jaden',x:Math.round(p.x),y:Math.round(p.y),r:p.r||30,life:p.life||1})),
+    trail:[],
+    projectiles:eProjList.slice(0,45).map(onlineProjectileSnap),
     allies:[activeAlly].filter(Boolean).map(onlineAllySnap),
     roar:roarEl.style.display==='block'||invTimer>0,
-    shockwaves:shockwaves.slice(0,60).map(sw=>({x:sw.x,y:sw.y,r:sw.r,mr:sw.mr,col:sw.col||'#fff',friendly:!!sw.friendly}))
+    shockwaves:shockwaves.slice(0,30).map(sw=>({x:Math.round(sw.x),y:Math.round(sw.y),r:sw.r,mr:sw.mr,col:sw.col||'#fff',friendly:!!sw.friendly}))
   };
   onlineSend('world',world);
 }
@@ -3687,7 +3689,7 @@ function onlineDrawSnapItem(it){
 }
 function onlineDrawSnapProjectile(p){
   ctx.save();
-  if(p.kind==='Barbell'||p.barbell){ctx.fillStyle='#888';ctx.fillRect(p.x-16,p.y-4,32,8);ctx.fillRect(p.x-20,p.y-9,6,18);ctx.fillRect(p.x+14,p.y-9,6,18);}
+  if(p.kind==='Barbell'||p.barbell||(!p.col&&(p.r||0)>=11&&(p.dmg||0)>=20)){ctx.fillStyle='#888';ctx.fillRect(p.x-16,p.y-4,32,8);ctx.fillRect(p.x-20,p.y-9,6,18);ctx.fillRect(p.x+14,p.y-9,6,18);}
   else if(p.kind==='Grenade'){ctx.beginPath();ctx.arc(p.x,p.y,p.r||8,0,Math.PI*2);ctx.fillStyle=(p.fuse||0)>15?(p.ally?'#ff69b4':'#4dff4d'):(Date.now()%100<50?'red':'orange');ctx.fill();}
   else if(p.kind==='FChicken'){ctx.beginPath();ctx.arc(p.x,p.y,p.r||8,0,Math.PI*2);ctx.fillStyle=p.ref?'#0ff':'#b35c1e';ctx.fill();}
   else if(p.kind==='AcidVial'){ctx.translate(p.x,p.y);ctx.rotate(Date.now()/90);ctx.fillStyle=p.ref?'#0ff':'#b6ff28';ctx.fillRect(-5,-9,10,18);ctx.fillStyle='#eeff99';ctx.fillRect(-3,-6,6,8);}
@@ -3718,7 +3720,7 @@ function onlineDrawWorldSnapshot(){
   if(!onlineWorldState)return;
   let w=onlineWorldState;
   (w.pools||[]).forEach(onlineDrawSnapPool);
-  (w.trail||[]).forEach(p=>{ctx.save();ctx.globalAlpha=p.a||.4;ctx.beginPath();ctx.arc(p.x,p.y,p.r||4,0,Math.PI*2);ctx.fillStyle=p.col||'#f8c';ctx.fill();ctx.restore();});
+  // Remote trail particles are intentionally not drawn in online mode; they were causing P2 lag and fake dash trails.
   (w.items||[]).forEach(onlineDrawSnapItem);
   [...(w.enemies||[]),...(w.minibosses||[]),...(w.shauryas||[]),...(w.bosses||[])].forEach(onlineDrawSnapEntity);
   (w.allies||[]).forEach(onlineDrawSnapAlly);
@@ -4260,7 +4262,7 @@ function loop(){
     for(let s=shauryaList.length-1;s>=0;s--){if(dst(bl.x,bl.y,shauryaList[s].x,shauryaList[s].y)<bl.r+shauryaList[s].r){shauryaList[s].hp-=bl.dmg;if(shauryaList[s].hp<=0)shauryaList.splice(s,1);bullets.splice(b,1);break;}}
   }
 
-  if(onlineMode&&onlineRole==='host'){onlineHostCheckPeerHazards();let snapGap=eProjList.length>55?4:eProjList.length>25?3:2;if(++onlineWorldTick>=snapGap){onlineWorldTick=0;onlineSendWorldSnapshot();}}
+  if(onlineMode&&onlineRole==='host'){onlineHostCheckPeerHazards();if(++onlineWorldTick>=2){onlineWorldTick=0;onlineSendWorldSnapshot();}}
 
   // Player
   if(player){if(!onlineDead)player.upd();player.draw();drawOnlinePlayerTag();onlineDrawPeer();onlineDrawVisualBullets();onlineUpdateRevive();if(onlineMode&&++onlineSyncTick>=3){onlineSyncTick=0;onlineSendState();}}
